@@ -95,6 +95,26 @@ export const POST_DEPTH_FORMAT = "depth24plus";
 export const POST_DEPTH_RESOLVE_FORMAT = "r16float";
 /** A pass's part of the chain's buffer starts at a multiple of this many bytes, as a bound buffer's offset must. */
 export const POST_SECTION_BYTES = 256;
+/**
+ * How many sections a pass's uniforms may take: two, but the grade's, which carries the cast a game shapes (four stops of a ramp among
+ * them), three. The other passes' layouts and sizes are what they were; the passes after the grade begin a section later.
+ */
+export function postSectionsMost(name: string): number {
+  return name === "grade" ? 3 : 2;
+}
+
+/** Where each pass's part of the chain's buffer is, in order, and the buffer's bytes. Throws for a pass that outgrows its sections. */
+export function planSections(records: Readonly<Record<string, Readonly<Record<string, ArrayLike<number>>>>>): { parts: Map<string, { layout: PassLayout; offset: number }>; bytes: number } {
+  const parts = new Map<string, { layout: PassLayout; offset: number }>();
+  let bytes = 0;
+  for (const name of Object.keys(records)) {
+    const layout = passLayout(records[name] as Record<string, ArrayLike<number>>);
+    if (layout.bytes > POST_SECTION_BYTES * postSectionsMost(name)) throw new Error(`the ${name} pass's uniforms are ${layout.bytes} bytes: more than a part of the chain's buffer holds`);
+    parts.set(name, { layout, offset: bytes });
+    bytes += Math.ceil(layout.bytes / POST_SECTION_BYTES) * POST_SECTION_BYTES;
+  }
+  return { parts, bytes };
+}
 
 /** WebGPU's usages, by their values. */
 const COPY_DST = 0x0008;
@@ -107,7 +127,7 @@ const RENDER_ATTACHMENT = 0x10;
 type CloudSun = Pick<AtmosphereUniforms, "atmSunDir" | "atmSunColour">;
 
 /** The uniforms of every pass, each a record by name: the order is the buffer's. */
-function sections(features: PostFeatures, look: GameLook, lineThrough: boolean, lineWater: boolean) {
+export function sections(features: PostFeatures, look: GameLook, lineThrough: boolean, lineWater: boolean) {
   // The finish's uniforms are in a pass's record only where its code is in the pass: a look with none hands the passes what they always had.
   // The line on what shows through marked surfaces adds the depth's two terms and whether the frame broke (`finishLineThrough.wgsl`), after the others.
   const far = {
@@ -272,15 +292,9 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
   // The chain's one buffer, a part a pass.
   const lineWater = finishDrawsLineWater(look.finish);
   const records: Sections = sections(features, look, lineThrough, lineWater);
-  const names = Object.keys(records) as SectionName[];
-  const layouts = new Map<SectionName, { layout: PassLayout; offset: number }>();
-  let bytes = 0;
-  for (const name of names) {
-    const layout = passLayout(records[name] as Record<string, ArrayLike<number>>);
-    if (layout.bytes > POST_SECTION_BYTES * 2) throw new Error(`the ${name} pass's uniforms are ${layout.bytes} bytes: more than a part of the chain's buffer holds`);
-    layouts.set(name, { layout, offset: bytes });
-    bytes += Math.ceil(layout.bytes / POST_SECTION_BYTES) * POST_SECTION_BYTES;
-  }
+  const plan = planSections(records);
+  const layouts = plan.parts as Map<SectionName, { layout: PassLayout; offset: number }>;
+  const bytes = plan.bytes;
   const data = new Float32Array(bytes / 4);
   const buffer = device.createBuffer({ label: "post chain", size: bytes, usage: UNIFORM | COPY_DST });
   /** The buffer as it holds the chain's uniforms: `data` as words, the words sent (a new buffer holds zeros), and the run that moved. */

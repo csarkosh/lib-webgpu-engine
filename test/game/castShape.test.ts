@@ -4,6 +4,9 @@ import { luma, type Rgb } from "../../src/game/colour.js";
 import { CHASE_LIFT, CHASE_TINT, gradeRecordUnder } from "../../src/game/gradeParams.js";
 import { CAST_BAND_AT, curveSettingsUnder } from "../../src/game/materialGrade.js";
 import { gradeUniforms } from "../../src/game/postFrame.js";
+import { planSections, sections } from "../../src/game/lite/postChain.js";
+import { ENGINE_LOOK } from "../../src/game/gameLook.js";
+import { passLayout } from "../../src/game/lite/postWgsl.js";
 import { WEATHER_PRESETS, gradeUnder, saturationUnder, type WeatherParams } from "../../src/game/weather.js";
 
 const BLACK: Rgb = { r: 0, g: 0, b: 0 };
@@ -106,9 +109,10 @@ describe("the colour curves on the material path", () => {
       const hue = d === 0 ? 0 : max === c.r ? 60 * (((c.g - c.b) / d + 6) % 6) : max === c.g ? 60 * ((c.b - c.r) / d + 2) : 60 * ((c.r - c.g) / d + 4);
       return { hue, sat: max === 0 ? 0 : (d / max) * 100 };
     };
-    const one = curveSettingsUnder(w, 1, RED_BLACK);
-    const zero = curveSettingsUnder(w, 0, RED_BLACK);
-    const half = curveSettingsUnder(w, 0.5, RED_BLACK);
+    // A shaped cast's settings are written into one record, so each is copied before the next call.
+    const one = structuredClone(curveSettingsUnder(w, 1, RED_BLACK));
+    const zero = structuredClone(curveSettingsUnder(w, 0, RED_BLACK));
+    const half = structuredClone(curveSettingsUnder(w, 0.5, RED_BLACK));
     const bands = ["shadows", "midtones", "highlights"] as const;
     const wantOne = bands.map((_, i) => { const h = hsb(CAST_BAND_AT[i] as number); return [h.hue, h.sat * RED_BLACK.rampShare]; });
     expect(CAST_BAND_AT).toEqual([0.15, 0.5, 0.85]);
@@ -124,5 +128,56 @@ describe("the colour curves on the material path", () => {
   it("move the material path's exposure by the tint's brightness by the cast", () => {
     const l = luma(RED_BLACK.tint);
     expect([castExposure(RED_BLACK, 0), castExposure(RED_BLACK, 1), castExposure(RED_BLACK, 0.5)]).toEqual([1, l, 1 + (l - 1) * 0.5]);
+  });
+});
+
+describe("the chain's uniforms with the cast in the grade", () => {
+  it("fit the grade's sections as the chain builds them, and leave every other pass as it was", () => {
+    const records = sections({ halation: true, lens: true, paint: true } as never, ENGINE_LOOK, false, false);
+    const plan = planSections(records as never);
+    const grade = plan.parts.get("grade")!;
+    expect([grade.layout.bytes <= 768, grade.layout.bytes > 512]).toEqual([true, true]);
+    expect(grade.layout.bytes).toBe(passLayout(records.grade as never).bytes);
+    // The passes before the grade keep the offsets they had: each section a pass takes is 256 bytes from the start.
+    const before = ["depth", "farSoft", "taa", "taaSharpen", "paint"].map((n) => plan.parts.get(n)!.offset % 256);
+    expect(before).toEqual([0, 0, 0, 0, 0]);
+  });
+});
+
+describe("the ramp as the shader reads it", () => {
+  // grade.fragment.wgsl's castRamp and castSegment, statement for statement, on the packed stops.
+  const shader = (stops: { at: number; colour: Rgb }[], l: number): number[] => {
+    const n = stops.length;
+    if (n < 0.5) return [l, l, l];
+    const s = (i: number): number[] => [...pick(stops[i]!.colour), stops[i]!.at];
+    let r = s(0).slice(0, 3);
+    const segment = (a: number[], b: number[]): void => {
+      if (l > a[3]!) {
+        const t = Math.min(Math.max((l - a[3]!) / Math.max(b[3]! - a[3]!, 1e-6), 0), 1);
+        r = [0, 1, 2].map((k) => a[k]! + (b[k]! - a[k]!) * t);
+      }
+    };
+    if (n > 1.5) segment(s(0), s(1));
+    if (n > 2.5) segment(s(1), s(2));
+    if (n > 3.5) segment(s(2), s(3));
+    return r;
+  };
+  it("is rampAt, for one to four stops", () => {
+    const all = [
+      { at: 0.1, colour: { r: 0.1, g: 0.2, b: 0.3 } }, { at: 0.35, colour: { r: 1, g: 0, b: 0 } },
+      { at: 0.6, colour: { r: 0, g: 1, b: 0.5 } }, { at: 0.9, colour: { r: 1, g: 1, b: 1 } },
+    ];
+    const out = { r: 0, g: 0, b: 0 };
+    const diffs: number[] = [];
+    for (let n = 1; n <= 4; n++) {
+      const stops = all.slice(0, n);
+      for (let i = -2; i <= 22; i++) {
+        const l = i / 20;
+        const a = pick(rampAt({ ...RED_BLACK, ramp: stops }, l, out));
+        const b = shader(stops, l);
+        for (let k = 0; k < 3; k++) diffs.push(Math.abs(a[k]! - b[k]!));
+      }
+    }
+    expect(Math.max(...diffs)).toBeLessThan(1e-12);
   });
 });

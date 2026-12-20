@@ -32,28 +32,29 @@ export const CURVE_DEFAULT_HUE = 30;
 export const CAST_BAND_AT = [0.15, 0.5, 0.85] as const;
 
 const rampScratch: Rgb = { r: 0, g: 0, b: 0 };
+/** What a shaped cast's curves are written into each frame, so the frame allocates none: the result of `curveSettingsUnder` for a shape stands until its next call. */
+const shapedSettings: CurveSettings = {
+  globalSaturation: 0, shadows: { hue: 0, density: 0, saturation: 0 }, midtones: { hue: 0, density: 0, saturation: 0 }, highlights: { hue: 0, density: 0, saturation: 0 },
+};
 
-/** A colour's hue in degrees as `fromHsb` reads one, and its HSB saturation of a hundred and its brightness of a hundred. */
-function hsbOf(c: Rgb): { hue: number; saturation: number } {
+/** One band, from the weather's own (`hue`, `density`, `saturation`) toward the ramp's colour at `at` by `chase`: its hue and its density (the colour's HSB saturation of a hundred, by the ramp's share). Written into `out`. */
+function castBand(hue: number, density: number, saturation: number, shape: LookCast, at: number, chase: number, out: CurveBand): CurveBand {
+  const c = rampAt(shape, at, rampScratch);
   const max = Math.max(c.r, c.g, c.b);
-  const min = Math.min(c.r, c.g, c.b);
-  const d = max - min;
-  let hue = 0;
+  const d = max - Math.min(c.r, c.g, c.b);
+  let targetHue = 0;
   if (d > 0) {
-    if (max === c.r) hue = ((c.g - c.b) / d + 6) % 6;
-    else if (max === c.g) hue = (c.b - c.r) / d + 2;
-    else hue = (c.r - c.g) / d + 4;
-    hue *= 60;
+    if (max === c.r) targetHue = ((c.g - c.b) / d + 6) % 6;
+    else if (max === c.g) targetHue = (c.b - c.r) / d + 2;
+    else targetHue = (c.r - c.g) / d + 4;
+    targetHue *= 60;
   }
-  return { hue, saturation: max > 0 ? (d / max) * 100 : 0 };
-}
-
-/** One band, from the weather's own toward the ramp's colour at `at` by `chase`: its hue and its density (the colour's saturation of a hundred, by the ramp's share). */
-function castBand(own: CurveBand, shape: LookCast, at: number, chase: number): CurveBand {
-  const target = hsbOf(rampAt(shape, at, rampScratch));
+  const targetSaturation = max > 0 ? (d / max) * 100 : 0;
   // A grey ramp colour has no hue of its own: the weather's stands, and the density carries the whole of the change.
-  const hue = target.saturation === 0 ? own.hue : own.hue + (target.hue - own.hue) * chase;
-  return { hue, density: own.density + (target.saturation * shape.rampShare - own.density) * chase, saturation: own.saturation };
+  out.hue = targetSaturation === 0 ? hue : hue + (targetHue - hue) * chase;
+  out.density = density + (targetSaturation * shape.rampShare - density) * chase;
+  out.saturation = saturation;
+  return out;
 }
 
 /**
@@ -68,13 +69,11 @@ function castBand(own: CurveBand, shape: LookCast, at: number, chase: number): C
 export function curveSettingsUnder(weather: WeatherParams, chase: number, shape: LookCast | null = null): CurveSettings {
   const g = gradeUnder(weather);
   if (shape !== null) {
-    const own = saturationUnder(weather);
-    return {
-      globalSaturation: own * (1 + (shape.saturation - 1) * chase),
-      shadows: castBand({ hue: g.shadowsHue, density: g.shadowsDensity, saturation: g.shadowsSaturation }, shape, CAST_BAND_AT[0], chase),
-      midtones: castBand({ hue: g.midtonesHue, density: g.midtonesDensity, saturation: g.midtonesSaturation }, shape, CAST_BAND_AT[1], chase),
-      highlights: castBand({ hue: g.highlightsHue, density: g.highlightsDensity, saturation: g.highlightsSaturation }, shape, CAST_BAND_AT[2], chase),
-    };
+    shapedSettings.globalSaturation = saturationUnder(weather) * (1 + (shape.saturation - 1) * chase);
+    castBand(g.shadowsHue, g.shadowsDensity, g.shadowsSaturation, shape, CAST_BAND_AT[0], chase, shapedSettings.shadows);
+    castBand(g.midtonesHue, g.midtonesDensity, g.midtonesSaturation, shape, CAST_BAND_AT[1], chase, shapedSettings.midtones);
+    castBand(g.highlightsHue, g.highlightsDensity, g.highlightsSaturation, shape, CAST_BAND_AT[2], chase, shapedSettings.highlights);
+    return shapedSettings;
   }
   return {
     globalSaturation: saturationUnder(weather),
