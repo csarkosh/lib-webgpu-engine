@@ -9,6 +9,7 @@
  *
  * Loads no engine.
  */
+import type { LookCast } from "./castShape.js";
 import { CHASE_LIFT, CHASE_TINT, mixPalette, PAINT_FADE_SECONDS, PAINT_OILS, type GradeRecord, type PaintPalette } from "./gradeParams.js";
 import { LENS } from "./lensParams.js";
 import {
@@ -276,7 +277,7 @@ export type GradeUniforms = {
   saturation: [number]; lift: V3; vignetteWeight: [number]; vignetteColour: V3;
   paintShadowTint: V3; paintShadowAmount: V2; paintMidtoneTint: V3; paintMidtoneAmount: V2; paintHighlightTint: V3; paintHighlightAmount: V2;
   paintSaturation: [number]; paintCurve: V2; paintLift: V3; paintKeepWarm: [number]; paintWarmSaturation: [number]; paintKeepRed: [number];
-  halationStrength: [number]; stareShade: V4; chaseTint: V4; chaseLift: V3; shadeShape: V4; shadeMonster: [number];
+  halationStrength: [number]; stareShade: V4; chaseTint: V4; chaseLift: V3; castShape: V4; castStop0: V4; castStop1: V4; castStop2: V4; castStop3: V4; shadeShape: V4; shadeMonster: [number];
 };
 
 export function emptyGradeUniforms(): GradeUniforms {
@@ -287,7 +288,7 @@ export function emptyGradeUniforms(): GradeUniforms {
     saturation: [0], lift: [0, 0, 0], vignetteWeight: [0], vignetteColour: [0, 0, 0],
     paintShadowTint: [0, 0, 0], paintShadowAmount: [0, 0], paintMidtoneTint: [0, 0, 0], paintMidtoneAmount: [0, 0], paintHighlightTint: [0, 0, 0],
     paintHighlightAmount: [0, 0], paintSaturation: [0], paintCurve: [0, 0], paintLift: [0, 0, 0], paintKeepWarm: [0], paintWarmSaturation: [0], paintKeepRed: [0],
-    halationStrength: [0], stareShade: [0, 0, 0, 0], chaseTint: [0, 0, 0, 0], chaseLift: [0, 0, 0], shadeShape: [0, 0, 0, 0], shadeMonster: [0],
+    halationStrength: [0], stareShade: [0, 0, 0, 0], chaseTint: [0, 0, 0, 0], chaseLift: [0, 0, 0], castShape: [1, 0, 0, 0], castStop0: [0, 0, 0, 0], castStop1: [0, 0, 0, 0], castStop2: [0, 0, 0, 0], castStop3: [0, 0, 0, 0], shadeShape: [0, 0, 0, 0], shadeMonster: [0],
   };
 }
 
@@ -297,6 +298,15 @@ function tint(colour: V3, amount: V2, t: { r: number; g: number; b: number; dens
   colour[2] = t.b;
   amount[0] = t.density;
   amount[1] = t.saturation;
+}
+
+/** Stop `i` of `cast`'s ramp as (colour, at); zero where it has none. */
+function packStop(cast: LookCast | null, i: number, out: V4): void {
+  const stop = cast === null ? undefined : cast.ramp[i];
+  out[0] = stop === undefined ? 0 : stop.colour.r;
+  out[1] = stop === undefined ? 0 : stop.colour.g;
+  out[2] = stop === undefined ? 0 : stop.colour.b;
+  out[3] = stop === undefined ? 0 : stop.at;
 }
 
 /**
@@ -346,13 +356,26 @@ export function gradeUniforms(record: GradeRecord, width: number, height: number
   out.stareShade[1] = r.stare.y;
   out.stareShade[2] = r.stare.reach;
   out.stareShade[3] = r.stare.time;
-  out.chaseTint[0] = CHASE_TINT.r;
-  out.chaseTint[1] = CHASE_TINT.g;
-  out.chaseTint[2] = CHASE_TINT.b;
+  const cast = r.castShape;
+  const tintFrom = cast === null ? CHASE_TINT : cast.tint;
+  const liftFrom = cast === null ? CHASE_LIFT : cast.lift;
+  out.chaseTint[0] = tintFrom.r;
+  out.chaseTint[1] = tintFrom.g;
+  out.chaseTint[2] = tintFrom.b;
   out.chaseTint[3] = r.chase;
-  out.chaseLift[0] = CHASE_LIFT.r;
-  out.chaseLift[1] = CHASE_LIFT.g;
-  out.chaseLift[2] = CHASE_LIFT.b;
+  out.chaseLift[0] = liftFrom.r;
+  out.chaseLift[1] = liftFrom.g;
+  out.chaseLift[2] = liftFrom.b;
+  // The shape's saturation, share and stop count (the engine's own cast: 1, 0, 0, which the shader draws no more than the multiply and lift for),
+  // and each of the four stops as its colour and place; unused stops are zero.
+  out.castShape[0] = cast === null ? 1 : cast.saturation;
+  out.castShape[1] = cast === null ? 0 : cast.rampShare;
+  out.castShape[2] = cast === null ? 0 : cast.ramp.length;
+  out.castShape[3] = 0;
+  packStop(cast, 0, out.castStop0);
+  packStop(cast, 1, out.castStop1);
+  packStop(cast, 2, out.castStop2);
+  packStop(cast, 3, out.castStop3);
   out.shadeShape[0] = SHADE_BLUR;
   out.shadeShape[1] = SHADE_DARK;
   out.shadeShape[2] = width / height;

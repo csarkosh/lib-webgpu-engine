@@ -7,6 +7,7 @@
  * they stand at, and their order is the renderer's.
  */
 import type { EngineContext, MaterialPlugin, Mesh, PluginUniformBlock, SceneContext } from "@babylonjs/lite";
+import type { LookCast } from "../castShape.js";
 import type { Forest } from "../../sim/forest.js";
 import type { emptyAtmosphereUniforms } from "../atmosphereParams.js";
 import type { LampState } from "../lampParams.js";
@@ -112,6 +113,8 @@ export type RenderMakeLate = RenderMakeMasked & {
 export type RenderLook = {
   /** The colour cast over the frame, 0 to 1. */
   cast: number;
+  /** The cast a game shapes (`LookCast`), which `cast` raises in place of the engine's own tint; null for the engine's own. */
+  castShape: LookCast | null;
   /** How far dread reaches the lens, 0 to 1. */
   unsettle: number;
   /** What the frame is dimmed by, 1 for no dimming: the exposure's where the materials grade, the chain's own where it does. */

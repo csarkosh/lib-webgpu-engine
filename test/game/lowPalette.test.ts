@@ -165,7 +165,7 @@ describe("a look that does not ask for its palette on the tier with no post chai
     expect(renderer).toContain("createPluginUniformBlock(engine, FRAME_BLOCK, [...frameFields(materialPalette)], \"vertex-fragment\")");
     // The record the no-chain frame is graded from is today's, with no palette, unless the look asks.
     expect(renderer).toContain(
-      "const record = gradeRecordUnder(light.weather, light.hour, light.sky?.night ?? 0, side.look.unsettle, (clock() - madeAt) / 1000, shownStare, side.look.cast, materialFade === null ? undefined : lookPaletteNow(look, light.hour, light.weather.cloudCover, materialFade.now(), lightning), lookGain());",
+      "const record = gradeRecordUnder(light.weather, light.hour, light.sky?.night ?? 0, side.look.unsettle, (clock() - madeAt) / 1000, shownStare, side.look.cast, materialFade === null ? undefined : lookPaletteNow(look, light.hour, light.weather.cloudCover, materialFade.now(), lightning), lookGain(), side.look.castShape);",
     );
     expect(renderer).toContain("if (materialFade !== null) frameValues.palette = materialPaletteUniforms(record.paint, paletteValues);");
   });

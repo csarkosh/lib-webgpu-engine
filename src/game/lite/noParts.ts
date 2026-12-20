@@ -23,7 +23,7 @@ const NO_SHOT: RenderShot = { fov: null, centre: null, coverAtEye: false };
 const NO_FACTS = { scene: false, ending: false, dark: 0 };
 
 export const noParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> = () => {
-  const look: RenderLook = { cast: 0, unsettle: 1, dim: 1, haunt: 0, mistIn: 0 };
+  const look: RenderLook = { cast: 0, castShape: null, unsettle: 1, dim: 1, haunt: 0, mistIn: 0 };
   const side: RenderSide<RenderState<RenderPlayer>, RenderPlayer> = {
     look,
     wildlife: createWildlifeInputs<RenderState<RenderPlayer>>(),

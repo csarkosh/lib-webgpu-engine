@@ -1,3 +1,4 @@
+import type { LookCast } from "./castShape.js";
 import { clamp01, type Rgb } from "./colour.js";
 import { sunPositionAt } from "./sky.js";
 import { STARE_LENS_REST, stareShadeUnder, type StareLens, type StareShade } from "./stareLens.js";
@@ -37,6 +38,8 @@ export type GradeRecord = {
   stare: StareShade;
   /** The chase's cast, 0 to 1: the frame pulled toward burgundy, sky, rain and ground alike. */
   chase: number;
+  /** The cast a game shapes (`LookCast`), which takes the place of the engine's own at `chase`; null for the engine's own. */
+  castShape: LookCast | null;
   halationStrength: number;
   /** The painted base this frame (`PaintPalette`), under the weather's bands. */
   paint: PaintPalette;
@@ -409,11 +412,11 @@ export function sightUnder(stare: number): number {
  * weight. `stare` is the local player's lens (stareLens.ts): it dims the
  * frame a little and carries the darkness the pass closes over it. `chase`
  * is the chase's cast (escalation.ts), 0 before the body is found. `gain` is
- * what the game's look multiplies the weather's exposure by.
+ * what the game's look multiplies the weather's exposure by. `castShape` is the cast a game shapes, null for the engine's own.
  */
 export function gradeRecordUnder(
   w: WeatherParams, hour: number, night: number, unsettle: number, timeSeconds = 0, stare: StareLens = STARE_LENS_REST, chase = 0,
-  paint: PaintPalette = PAINT_OILS, gain = 1,
+  paint: PaintPalette = PAINT_OILS, gain = 1, castShape: LookCast | null = null,
 ): GradeRecord {
   const altitude = sunPositionAt(hour).y;
   const lens = dreadLensUnder(w) * clamp01(unsettle);
@@ -438,6 +441,7 @@ export function gradeRecordUnder(
     vignetteColour: VIGNETTE_COLOUR,
     stare: stareShadeUnder(stare, timeSeconds),
     chase: clamp01(chase),
+    castShape,
     halationStrength: lens === 0 ? HALATION_BASE : HALATION_BASE * (1 + HALATION_DREAD_GAIN * lens),
     paint,
   };

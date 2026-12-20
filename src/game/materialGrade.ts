@@ -12,6 +12,7 @@
  * (`materialPaletteUniforms`), the palette of the frame (`lookPaletteNow`) and the reference of the shader's arithmetic
  * (`materialPaintStep`).
  */
+import { rampAt, type LookCast } from "./castShape.js";
 import type { Rgb } from "./colour.js";
 import { lookGradeAt, type GameLook } from "./gameLook.js";
 import { CHASE_SHADOW_DENSITY, CHASE_SHADOW_HUE, VIGNETTE_COLOUR, paintStep, type GradeRecord, type PaintPalette, type Tint } from "./gradeParams.js";
@@ -27,13 +28,54 @@ export type CurveSettings = { globalSaturation: number; shadows: CurveBand; midt
 /** The hue a band stands at where it is given none: Babylon.js's own default. */
 export const CURVE_DEFAULT_HUE = 30;
 
+/** The brightnesses the ramp is read at for the shadows, the midtones and the highlights, on the material path. */
+export const CAST_BAND_AT = [0.15, 0.5, 0.85] as const;
+
+const rampScratch: Rgb = { r: 0, g: 0, b: 0 };
+
+/** A colour's hue in degrees as `fromHsb` reads one, and its HSB saturation of a hundred and its brightness of a hundred. */
+function hsbOf(c: Rgb): { hue: number; saturation: number } {
+  const max = Math.max(c.r, c.g, c.b);
+  const min = Math.min(c.r, c.g, c.b);
+  const d = max - min;
+  let hue = 0;
+  if (d > 0) {
+    if (max === c.r) hue = ((c.g - c.b) / d + 6) % 6;
+    else if (max === c.g) hue = (c.b - c.r) / d + 2;
+    else hue = (c.r - c.g) / d + 4;
+    hue *= 60;
+  }
+  return { hue, saturation: max > 0 ? (d / max) * 100 : 0 };
+}
+
+/** One band, from the weather's own toward the ramp's colour at `at` by `chase`: its hue and its density (the colour's saturation of a hundred, by the ramp's share). */
+function castBand(own: CurveBand, shape: LookCast, at: number, chase: number): CurveBand {
+  const target = hsbOf(rampAt(shape, at, rampScratch));
+  // A grey ramp colour has no hue of its own: the weather's stands, and the density carries the whole of the change.
+  const hue = target.saturation === 0 ? own.hue : own.hue + (target.hue - own.hue) * chase;
+  return { hue, density: own.density + (target.saturation * shape.rampShare - own.density) * chase, saturation: own.saturation };
+}
+
 /**
  * The curves' settings under a weather and the chase's cast (0 to 1): the
  * weather's split-tone, the whole frame's saturation, and under the chase
- * the shadows turned toward burgundy and deepened.
+ * the shadows turned toward burgundy and deepened. A game's `shape` takes
+ * the place of the burgundy: each band is turned toward the hue of the ramp's
+ * colour at a dark, a middle and a bright brightness (`CAST_BAND_AT`), by a
+ * density of that colour's saturation and the ramp's share, and the whole
+ * frame's saturation is the shape's by `chase`. The shape's lift is not drawn here.
  */
-export function curveSettingsUnder(weather: WeatherParams, chase: number): CurveSettings {
+export function curveSettingsUnder(weather: WeatherParams, chase: number, shape: LookCast | null = null): CurveSettings {
   const g = gradeUnder(weather);
+  if (shape !== null) {
+    const own = saturationUnder(weather);
+    return {
+      globalSaturation: own * (1 + (shape.saturation - 1) * chase),
+      shadows: castBand({ hue: g.shadowsHue, density: g.shadowsDensity, saturation: g.shadowsSaturation }, shape, CAST_BAND_AT[0], chase),
+      midtones: castBand({ hue: g.midtonesHue, density: g.midtonesDensity, saturation: g.midtonesSaturation }, shape, CAST_BAND_AT[1], chase),
+      highlights: castBand({ hue: g.highlightsHue, density: g.highlightsDensity, saturation: g.highlightsSaturation }, shape, CAST_BAND_AT[2], chase),
+    };
+  }
   return {
     globalSaturation: saturationUnder(weather),
     shadows: { hue: g.shadowsHue + (CHASE_SHADOW_HUE - g.shadowsHue) * chase, density: g.shadowsDensity + CHASE_SHADOW_DENSITY * chase, saturation: g.shadowsSaturation },
@@ -184,9 +226,9 @@ export function emptyMaterialGradeUniforms(): MaterialGradeUniforms {
  * Fills and returns `out`.
  */
 export function materialGradeUniforms(
-  weather: WeatherParams, record: Pick<GradeRecord, "vignetteWeight" | "chase">, width: number, height: number, out: MaterialGradeUniforms = emptyMaterialGradeUniforms(),
+  weather: WeatherParams, record: Pick<GradeRecord, "vignetteWeight" | "chase" | "castShape">, width: number, height: number, out: MaterialGradeUniforms = emptyMaterialGradeUniforms(),
 ): MaterialGradeUniforms {
-  curveVectors(curveSettingsUnder(weather, record.chase), out);
+  curveVectors(curveSettingsUnder(weather, record.chase, record.castShape), out);
   vignetteVectors(record.vignetteWeight, width, height, out);
   return out;
 }

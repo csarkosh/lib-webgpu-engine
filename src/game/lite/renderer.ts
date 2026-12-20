@@ -436,6 +436,7 @@ import { GAME_FOV, lensProjection } from "../gameLens.js";
 import { hearErrorScopes, readPictureSmall, type FaultListener, type FaultSource } from "../gpuFaults.js";
 import { PAINT_PALETTES, gradeRecordUnder, sightUnder, type PaintPaletteName } from "../gradeParams.js";
 import { brushBoxes } from "../propBoxes.js";
+import { castExposure } from "../castShape.js";
 import { emptyMaterialGradeUniforms, emptyMaterialPaletteUniforms, lookPaletteNow, materialGradeUniforms, materialPaletteUniforms } from "../materialGrade.js";
 import { LAMP_ANGLE, LAMP_COLOUR, LAMP_EXPONENT, LAMP_RANGE, lampPlace, lampUnder, type LampState } from "../lampParams.js";
 import { AIR_LIGHT_FLOATS, AIR_LIGHTS_MOST, airLightCap, airLightScratch, keepAirLights, type AirLight } from "../airLights.js";
@@ -789,9 +790,11 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
   let shownStare: StareLens = STARE_LENS_REST;
   /**
    * The frame's exposure as shown: the weather's and the hour's, less what the closing dark takes of it (`sightUnder`)
-   * and what the game dims it by (`RenderLook.dim`) where no chain's grade does.
+   * what the game dims it by (`RenderLook.dim`) and the tint of a cast it shapes (`castExposure`) where no chain's grade does.
    */
-  const shownExposure = (): number => (chained ? light.exposure : light.exposure * sightUnder(shownStare.level) * side.look.dim);
+  /** What a cast a game shapes does to the exposure where no chain draws it (`castExposure`): its tint cannot multiply the colour there. */
+  const castGain = (): number => (chained || side.look.castShape === null ? 1 : castExposure(side.look.castShape, side.look.cast));
+  const shownExposure = (): number => (chained ? light.exposure : light.exposure * sightUnder(shownStare.level) * side.look.dim) * castGain();
   /** The material path's grade for the frame (`materialGrade.ts`), filled in place. */
   const gradeValues = emptyMaterialGradeUniforms();
   /** The painted palette asked for before the chain stood: worn at once when it does. */
@@ -1851,7 +1854,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
     if (made.chain === null) {
       // No chain: the frame is graded in its materials, by the weather's curves, the chase's cast and the vignette; and, for a look
       // that asks, by the palette the chain's grade would wear this frame (`lookPaletteNow`).
-      const record = gradeRecordUnder(light.weather, light.hour, light.sky?.night ?? 0, side.look.unsettle, (clock() - madeAt) / 1000, shownStare, side.look.cast, materialFade === null ? undefined : lookPaletteNow(look, light.hour, light.weather.cloudCover, materialFade.now(), lightning), lookGain());
+      const record = gradeRecordUnder(light.weather, light.hour, light.sky?.night ?? 0, side.look.unsettle, (clock() - madeAt) / 1000, shownStare, side.look.cast, materialFade === null ? undefined : lookPaletteNow(look, light.hour, light.weather.cloudCover, materialFade.now(), lightning), lookGain(), side.look.castShape);
       frameValues.grade = materialGradeUniforms(light.weather, record, canvas.width, canvas.height, gradeValues);
       if (materialFade !== null) frameValues.palette = materialPaletteUniforms(record.paint, paletteValues);
     }
@@ -2403,7 +2406,7 @@ export function createLiteRenderer<S extends RenderState<P>, P extends RenderPla
         shownStare = stared;
         // The game's dim: in the grade's exposure where there is a chain.
         standing.chain?.setDim(side.look.dim);
-        standing.chain?.update(weather, light.hour, sky?.night ?? 0, side.look.unsettle, shownStare, lensStrength, side.look.cast);
+        standing.chain?.update(weather, light.hour, sky?.night ?? 0, side.look.unsettle, shownStare, lensStrength, side.look.cast, side.look.castShape);
         // With no chain the veil lays the mask and the stare's darkness over the frame, while there is either.
         standing.veil?.update(standing.mask?.texture ?? null, standing.mask?.any ?? false, stareShadeUnder(shownStare, seconds), canvas.width, canvas.height);
         draw(standing, weather.wetness);

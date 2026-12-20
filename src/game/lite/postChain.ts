@@ -68,6 +68,7 @@ import type { AtmosphereUniforms } from "../atmosphereParams.js";
 import { emptyCloudUniforms, type CloudUniforms } from "../cloudParams.js";
 import { AIR_LIGHTS_MOST, AIR_LIGHT_FLOATS } from "../airLights.js";
 import { ENGINE_LOOK, finishDrawsInGrade, finishDrawsLine, finishDrawsLineThrough, finishDrawsLineWater, finishGradeUniform, finishLineBandUniform, finishLineFarUniform, finishLineUniform, lookChecked, lookGradeAt, lookLightsAir, type GameLook } from "../gameLook.js";
+import type { LookCast } from "../castShape.js";
 import { HALATION_BASE, gradeRecordUnder, type GradeRecord, type PaintPalette } from "../gradeParams.js";
 import { LENS, lensDropletMap } from "../lensParams.js";
 import { lightningPalette } from "../lightning.js";
@@ -157,7 +158,7 @@ export type PostChainCounts = {
 export type LitePostChain = {
   readonly features: PostFeatures;
   /** The frame's grade and the rain on the lens. */
-  update(weather: WeatherParams, hour: number, night: number, unsettle: number, stare: StareLens, lens?: number, chase?: number): void;
+  update(weather: WeatherParams, hour: number, night: number, unsettle: number, stare: StareLens, lens?: number, chase?: number, castShape?: LookCast | null): void;
   /**
    * The share of the frame's exposure the chase leaves everything but the
    * way down's mist (wayLevel.ts `wayDimAt`), from the next `update`: 1 is
@@ -602,11 +603,11 @@ export function createLitePostChain(engine: EngineContext, scene: SceneContext, 
     setLightning(level) {
       lightning = level > 0 ? level : 0;
     },
-    update(weather, hour, night, unsettle, stare, lens = 0, chase = 0) {
+    update(weather, hour, night, unsettle, stare, lens = 0, chase = 0, castShape = null) {
       const seconds = (now() - start) / 1000;
       // A look with grades by the sun's height wears theirs; one with none, the palette of the moment and its one gain.
       const graded = lookGradeAt(look, hour, weather.cloudCover);
-      record = gradeRecordUnder(weather, hour, night, unsettle, seconds, stare, chase, graded?.palette ?? paletteFade.now(), graded?.exposure ?? look.exposure);
+      record = gradeRecordUnder(weather, hour, night, unsettle, seconds, stare, chase, graded?.palette ?? paletteFade.now(), graded?.exposure ?? look.exposure, castShape);
       // The weather's mist, which a look's glow widens the halo by (`glowParams`); and the glow's gain in the grade over the engine's own,
       // so the dread's swell of the halo rides on it. A look with no glow leaves the record as `gradeRecordUnder` made it.
       mist = weather.mist;

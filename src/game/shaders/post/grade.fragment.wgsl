@@ -48,6 +48,23 @@ fn gradeBand(c:vec3<f32>,mask:f32,tintColour:vec3<f32>,amount:vec2<f32>)->vec3<f
 }
 ${shadeHelpers}
 fn shadeRead(uv:vec2<f32>)->vec3<f32>{return textureSampleLevel(shadeSampler,postSampler,tx(uv),0.0).rgb;}
+fn castSegment(a:vec4<f32>,b:vec4<f32>,l:f32,kept:vec3<f32>)->vec3<f32>{
+  if(l>a.w){
+    return mix(a.rgb,b.rgb,clamp((l-a.w)/max(b.w-a.w,1.0e-6),0.0,1.0));
+  }
+  return kept;
+}
+fn castRamp(l:f32)->vec3<f32>{
+  let n=u.castShape.z;
+  if(n<0.5){
+    return vec3<f32>(l);
+  }
+  var r=u.castStop0.rgb;
+  if(n>1.5){r=castSegment(u.castStop0,u.castStop1,l,r);}
+  if(n>2.5){r=castSegment(u.castStop1,u.castStop2,l,r);}
+  if(n>3.5){r=castSegment(u.castStop2,u.castStop3,l,r);}
+  return r;
+}
 fn toSrgb(c:vec3<f32>)->vec3<f32>{
   return pow(c,vec3<f32>(1.0/2.2));
 }
@@ -81,7 +98,15 @@ fn toSrgb(c:vec3<f32>)->vec3<f32>{
   c=mix(vec3<f32>(gradeLuma(c)),c,1.0+u.saturation);
   c=u.lift+c*(1.0-u.lift);
   if(u.chaseTint.w>0.0){
-    c=mix(c,c*u.chaseTint.xyz+u.chaseLift,u.chaseTint.w);
+    var castC=c*u.chaseTint.xyz+u.chaseLift;
+    if(u.castShape.x!=1.0||u.castShape.y>0.0){
+      let castL=gradeLuma(castC);
+      castC=mix(vec3<f32>(castL),castC,u.castShape.x);
+      if(u.castShape.y>0.0){
+        castC=mix(castC,castRamp(castL),u.castShape.y);
+      }
+    }
+    c=mix(c,castC,u.chaseTint.w);
   }
   let centred=(vUV-0.5)*2.0;
 ${shadeBlock}  let vr=length(centred)/1.41421356;
